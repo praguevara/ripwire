@@ -34,6 +34,10 @@ SRC="$ROOT/src/quality.h"
 ING="$ROOT/src/ingest_cache.h"   # extraction-identity constants moved here (2026-08-29 ingest.cpp section split); the hashed CONCAT label keeps its historical spelling so the pin holds
 PIN="$ROOT/test/qschemetrip.hash"
 # RE-PIN LOG (the pin is a bare hash, so its justification has to live here).
+# 2026-12-17, Scala as an indexed language (first half of #159, on main 52b14dd9c): RE-PINNED ONCE with UPDATE_GOLDEN=1.
+#   Watched text: kParserVer and kIngestParserVerMirror 408 -> 410 (rich 411; a placeholder one bump above main, the landing
+#   renumbers) with their history comments. kCacheVersion (64) and kQSnapCacheScheme unchanged; no manifest function moved.
+#   Hash 63f76c3566…72ee6c15f0e.
 # 2026-12-16, lane/community-1060-073 (#1060 @thebrownhuman, Python class bases as @reference.base captures, on main 939ac80fb):
 #   RE-PINNED ONCE with UPDATE_GOLDEN=1. Watched text: kParserVer and kIngestParserVerMirror 398 -> 408 (rich 409; the PR's 390, a
 #   placeholder above the 400-406 held by #1049, #1033, Train E and swift-params; the landing renumbers) with their history comments.

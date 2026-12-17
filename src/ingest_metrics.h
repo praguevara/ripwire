@@ -60,6 +60,9 @@ inline bool isDecisionType( const char* t, Lang lang ) noexcept
                                                                              // language short-circuits on one
                                                                              // byte compare (this chain runs per
                                                                              // named node of every def body)
+           // Scala 2 `do { } while ( c )`: do_while_expression exists in no other vendored grammar (third_party/deps/*/src/
+           // parser.c, 2026-12-17), so it carries no `lang` test. Listed in cc_isNestingControl and ev_ctrlKind's loops too.
+           || kindIs( t, "do_while_expression" )
            // CX-PARITY: the per-arm nodes four grammars spell their own way (C-family case_statement is below).
            // TS/JS switch_case, Java switch_block_statement_group (`case 1:`) and switch_rule (`case 1 ->`),
            // Python match `case_clause`, Swift `switch_entry`, Go type-switch `type_case`. Their default
@@ -150,6 +153,7 @@ inline bool cc_isNestingControl( const char* t, Lang lang ) noexcept
            || kindIs( t, "while_statement" )   || kindIs( t, "while_expression" )
            || ( kindIs( t, "do_statement" ) && lang != Lang::Lua && lang != Lang::Swift ) || kindIs( t, "loop_expression" )
            || ( lang == Lang::Kotlin && kindIs( t, "do_while_statement" ) )   // Kotlin's own do/while spelling (lang test first, see isDecisionType)
+           || kindIs( t, "do_while_expression" )                              // Scala 2's (no other grammar has the kind, see isDecisionType)
            // CX-PARITY: Go's three switch heads and Python's `match` are switch containers like every other
            // language's (flat +1, one nesting level); Swift scores its catch_block, not the `do` (isDecisionType).
            || kindIs( t, "expression_switch_statement" ) || kindIs( t, "type_switch_statement" )
@@ -314,13 +318,19 @@ inline bool cc_isBooleanJoin( TSNode n, std::string_view src, Lang lang ) noexce
 // Swift nil-coalescing. Python's boolean_operator is a decision NODE (isDecisionType) and is deliberately absent.
 // Only binary_operator needs a `lang` test (Python and Dart spell it too); every other kind here exists in exactly one
 // vendored grammar (third_party/deps/*/src/parser.c, 2026-12-04), so it carries none and the shared-file ratchet holds.
+// Scala's infix_expression is the later exception (three grammars spell it) and reads a LangFacts column instead.
 inline bool cc_isJoinKind( const char* t, Lang lang ) noexcept
 {
     return    kindIs( t, "binary_expression" )
            || ( ( lang == Lang::Elixir || lang == Lang::GDScript ) && kindIs( t, "binary_operator" ) )
            || kindIs( t, "binary" )                 || kindIs( t, "elvis_expression" )
            || kindIs( t, "conjunction_expression" ) || kindIs( t, "disjunction_expression" )
-           || kindIs( t, "nil_coalescing_expression" );
+           || kindIs( t, "nil_coalescing_expression" )
+           // Scala: every binary operator is an infix_expression carrying an `operator:` field, `a && b` included. The Kotlin
+           // and Swift grammars spell an infix_expression too (`a shl b`, a custom operator) and give `&&` / `||` their own
+           // nodes above, so the kind is admitted for the language whose operators it IS (LangFacts::infixMemberCalls, the
+           // column that already says so) and their scores cannot move. Kind test first: the column is read on that node only.
+           || ( kindIs( t, "infix_expression" ) && langFacts( lang ).infixMemberCalls );
 }
 
 // ── O(children) child collection for whole-subtree walks ─────────────────────────────────────────────
@@ -1829,6 +1839,34 @@ inline bool cc_javaArmHasDefaultLabel( TSNode n, std::string_view src ) noexcept
     }
     return false;
 }
+// Scala: a `catch` holds its handlers as case_clause arms, in a case_block (`catch { case … }`) or an indented_cases
+// (Scala 3 `catch` + indented cases) — neither container kind exists in another vendored grammar, so this reads no `lang`.
+// The catch_clause is itself a decision (isDecisionType), so the FIRST arm is that same handler, not a second one; every
+// further arm is one more handler and counts, `case _ =>` included (a handler, not a default: Java's `catch (Throwable t)`
+// counts). Comments between arms are named siblings, hence the walk back to the previous case_clause. The single-case
+// form `catch case e: E => …` has no arm node at all and the handler-expression form `catch h` has none either: one each.
+enum class CatchArm : std::uint8_t { None, First, Further };
+inline CatchArm cc_scalaCatchArm( TSNode n ) noexcept
+{
+    const TSNode block = parentOf( n );
+    if( ts_node_is_null( block ) || !( kindIs( ts_node_type( block ), "case_block" ) || kindIs( ts_node_type( block ), "indented_cases" ) ) )
+    {
+        return CatchArm::None;
+    }
+    const TSNode owner = parentOf( block );
+    if( ts_node_is_null( owner ) || !kindIs( ts_node_type( owner ), "catch_clause" ) )
+    {
+        return CatchArm::None;
+    }
+    for( TSNode prev = ts_node_prev_named_sibling( n ); !ts_node_is_null( prev ); prev = ts_node_prev_named_sibling( prev ) )
+    {
+        if( kindIs( ts_node_type( prev ), "case_clause" ) )
+        {
+            return CatchArm::Further;
+        }
+    }
+    return CatchArm::First;
+}
 inline bool cc_isDefaultArm( TSNode n, const char* t, std::string_view src ) noexcept
 {
     if( kindIs( t, "case_statement" ) || kindIs( t, "switch_section" ) )
@@ -1847,7 +1885,13 @@ inline bool cc_isDefaultArm( TSNode n, const char* t, std::string_view src ) noe
     {
         return ev_hasAnonKeyword( n, src, "else" );
     }
-    if( kindIs( t, "match_arm" ) || kindIs( t, "case_clause" ) || kindIs( t, "switch_expression_arm" ) )
+    if( kindIs( t, "case_clause" ) )
+    {
+        // A Scala catch handler first (cc_scalaCatchArm): its first arm adds none, a further one always counts.
+        const CatchArm arm = cc_scalaCatchArm( n );
+        return arm == CatchArm::None ? cc_isWildcardOnlyArm( n, src ) : arm == CatchArm::First;
+    }
+    if( kindIs( t, "match_arm" ) || kindIs( t, "switch_expression_arm" ) )
     {
         return cc_isWildcardOnlyArm( n, src );
     }
@@ -1994,6 +2038,7 @@ inline bool ev_ctrlKindFor( const char* t, Lang lang, CtrlKind& kindOut ) noexce
     if(    kindIs( t, "for_statement" )       || kindIs( t, "enhanced_for_statement" )       || kindIs( t, "for_range_loop" )
         || kindIs( t, "for_in_statement" )    || kindIs( t, "for_expression" )
         || kindIs( t, "while_statement" )     || kindIs( t, "while_expression" )
+        || kindIs( t, "do_while_expression" )                                          // Scala 2 (isDecisionType)
         || kindIs( t, "loop_expression" )     || kindIs( t, "foreach_statement" )
         || kindIs( t, "repeat_while_statement" ) || kindIs( t, "repeat_statement" )
         || ( kindIs( t, "do_statement" ) && lang != Lang::Swift && lang != Lang::Lua )

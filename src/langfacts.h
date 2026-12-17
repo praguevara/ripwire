@@ -96,6 +96,7 @@ enum class DefScopeWalker : std::uint8_t
     Rust,     // H4: `impl Widget { fn new() }` → "Widget"
     Kotlin,   // enclosing class/object/companion object; also keeps two classes' same-named methods apart under the Kotlin<->Java bridge
     Proto,    // a nested message's, enum value's or rpc's owner
+    Scala,    // enclosing class / object / trait / enum / package object; a companion object and its class share the name
 };
 
 /// How a bare call written through a RENAMED import (`import a.f as g; g()`) is pinned to what it imports (graph.h, #487). None: the
@@ -290,8 +291,8 @@ struct LangFacts
     /// declared inheritance chain (graph.h).
     bool mixinAncestry = false;
 
-    /// C++ and Java (#446): a class definition reads its base-clause types as @reference.base tags captures
-    /// (queries/cpp/tags.scm, queries/java/tags.scm), not through captureBases' kind chain — C++'s
+    /// C++, Java and Python (#446), and Scala from its first day: a class definition reads its base-clause types as @reference.base
+    /// tags captures (queries/<lang>/tags.scm), not through captureBases' kind chain — C++'s
     /// captureSpecializationHeader still walks for template specializations. The languages this port has
     /// not reached yet keep the walk.
     bool basesAsCaptures = false;
@@ -326,6 +327,12 @@ struct LangFacts
     /// Smali: a method_definition names no `body:` field; its statements are the named children after its method_signature,
     /// and the first one is the body start (ingest_smali.h smaliFirstStatement). A method with none stays bodyless.
     bool statementsAfterSignature = false;
+
+    /// Scala: a member call is written `recv.f( x )` (a field_expression whose `value:` is the receiver) or infix, `recv f x` (an
+    /// infix_expression whose `left:` is the receiver and whose alphanumeric `operator:` is the callee): ingest_scala.h
+    /// scalaMemberReceiver reads both for ingest_binds.h memberOnlyReceiver, so the call carries FE-B's member shape and a bare
+    /// `f( x )` stays an implicit-this call. A symbolic operator (`a + b`) is no captured call (queries/scala/tags.scm).
+    bool infixMemberCalls = false;
 
     /// C++: defect-shape's whole-tree input is the macro-name set, and a changed C++ file (a .h reads as C++) can only be
     /// judged against the base's whole set. A changed C or Objective-C file does not need it, by today's behaviour
@@ -543,7 +550,7 @@ struct LangFacts
     bool leadingDocstring = false;
 
     /// The languages where a bare `m()` inside a method is an implicit `this.m()` (or reaches a free/top-level function):
-    /// Java, Kotlin, C#, Swift, C++, Ruby.
+    /// Java, Kotlin, C#, Swift, C++, Ruby, Scala.
     bool implicitReceiver = false;
 
     /// The languages where a receiverless call is kept by what its own scope reaches (FE-A's rules, plus Rule 3's proof when an
@@ -561,6 +568,12 @@ struct LangFacts
     /// The languages where `Cls.m()` is a call on the CLASS (a static or an unbound method):
     /// JavaScript, TypeScript, Python, Java, Kotlin, C#, Swift.
     bool classNameReceiver = false;
+
+    /// Scala: a member call's ROOT that names an in-repo class-like definition is that type (`Obj.m()` is a call on the object,
+    /// companion or class of that name), read from FE-B's member shape by resolve.h Narrower::rule2cMemberRoot — Rule 2c for a
+    /// language that records no RecvKind. Not classNameReceiver: that column is read by ReceiverEvidence::narrow, whose method
+    /// table is keyed by class name across languages, so a Scala class in it could decide a Java or Kotlin call's walk.
+    bool memberRootNamesClass = false;
 
     /// The languages where `#` opens a line comment (in the C family `#` opens a preprocessor directive):
     /// Python, Bash, Ruby, Elixir, Toml, Yaml, GDScript.
@@ -583,7 +596,7 @@ struct LangFacts
     /// parameters (TS, JS) or a parenthesised expression, so it never opens a table (forliteral.h bracketReadingOf).
     bool tupleParens = false;
 
-    /// TypeScript, JavaScript, Rust, Swift, Kotlin: a bare `{` assigned or returned inside a function body is an object literal (a
+    /// TypeScript, JavaScript, Rust, Swift, Kotlin, Scala: a bare `{` assigned or returned inside a function body is an object literal (a
     /// call's options or a value), a block or a closure, never a table; in Python (a dict), C, C++, Java, Go it can hold data (forliteral.h).
     bool localBraceNotData = false;
 
@@ -948,6 +961,12 @@ inline constexpr std::array<LangFacts, kLangCount> kLangFacts = { {
     { .lang = Lang::Clojure, .assertionCalls = kClojureAssertionCalls, .api = { .mark = ApiMark::Default, .privateWords = kApiClojurePrivate }, .docBlocks = DocBlockForm::ClojureDocString, .semicolonComments = true },
     { .lang = Lang::Proto, .defScopeWalker = DefScopeWalker::Proto, .generatedSchema = true, .fileEdges = FileEdges::NotApplicable },   // a schema: `import "x.proto"` is not read as a file edge yet
     { .lang = Lang::Smali, .classArrowSignatureKeys = true, .statementsAfterSignature = true, .hashComment = true },
+    // Scala: a call graph of its own, not bridged to Java or Kotlin (edgeFamily stays empty: test/scalacheck.sh "no bridge"). Every
+    // column left at its default is UNREAD for Scala, not measured empty: api, assertionCalls, subjectDeclKeywords, steerDecl, evCounted.
+    // classNameReceiver and overloadsWithoutArity are true OF Scala and left unset on purpose: their one reader is ReceiverEvidence
+    // (receiverevidence.h), which Scala is outside (receiverHedgeLang) until it joins the JVM bridge; memberRootNamesClass is its rule.
+    { .lang = Lang::Scala, .defScopeWalker = DefScopeWalker::Scala, .basesAsCaptures = true, .infixMemberCalls = true,
+      .implicitReceiver = true, .memberRootNamesClass = true, .implementorEdges = ImplementorEdges::Read, .localBraceNotData = true },
 } };
 
 /// The index of the first row that is not at its own Lang index, or the table size when every row is.
@@ -973,7 +992,7 @@ static_assert( []() constexpr
     {
         const Lang l = static_cast<Lang>( i );
         const bool expectedImplicit = ( l == Lang::Java || l == Lang::Kotlin || l == Lang::CSharp ||
-                                        l == Lang::Swift || l == Lang::Cpp || l == Lang::Ruby );
+                                        l == Lang::Swift || l == Lang::Cpp || l == Lang::Ruby || l == Lang::Scala );
         const bool expectedMemberNeverReachesFree = ( l == Lang::Python || l == Lang::Go || l == Lang::Cpp ||
                                                      l == Lang::Rust || l == Lang::Ruby || l == Lang::Java ||
                                                      l == Lang::CSharp || l == Lang::Swift );

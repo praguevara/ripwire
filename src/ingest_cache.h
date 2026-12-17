@@ -428,7 +428,11 @@ constexpr std::uint32_t kCacheVersion = 64;           // 64: train 072b — ONE 
                                                       //    (Py `pkg.mod`, TS `./x`, Rust `crate::a::b`/`mod:x`) —
                                                       //    a target FORMAT change → old caches must be rejected.
                                                       // 4: Include gained a `bool isAngle` (quote/angle) field
-constexpr std::uint32_t kParserVer    = 408;          // bump on any grammar/.scm/extraction change
+constexpr std::uint32_t kParserVer    = 410;          // bump on any grammar/.scm/extraction change
+                                                      // 410 = 2026-12-17, Scala (PLACEHOLDER: one bump above main's 408, rich file tag 411; the landing renumbers if another
+                                                      //   open PR holds it): .scala files are indexed (Lang::Scala, queries/scala/tags.scm, vendored tree-sitter-scala
+                                                      //   v0.26.15; scalaEnclosingScopeOf for the owner scope, ingest_scala.h for the member-call receiver), and its cx /
+                                                      //   ccx / nest follow the CX-PARITY convention (ingest_metrics.h). No other language's extraction moves. kCacheVersion unchanged (64). Caches written by 408 hold no Scala rows.
                                                       // 408 = 2026-12-16, #1060 / #446 round 3, @thebrownhuman (the PR's 390; PLACEHOLDER above main's 398: 400 #1049,
                                                       //   402 #1033, 404 Train E, 406 swift-params are held; the landing renumbers; rich file tag 409): Python class
                                                       //   bases are @reference.base captures (queries/python/tags.scm, LangFacts::basesAsCaptures on the Python row);

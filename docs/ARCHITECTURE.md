@@ -270,6 +270,50 @@ keeps the ladder; and a Java method of one of these names called from Kotlin wit
 because the spelling alone cannot tell the two apart. `test/kotlincheck.sh` §15 and `test/falseedgecheck.sh` arm J
 pin it.
 
+<a id="scala-extraction"></a>
+**Scala extraction.** One vendored grammar (tree-sitter-scala v0.26.15) reads Scala 2 and Scala 3, braces and
+significant indentation alike, and unlike tree-sitter-kotlin its declarations carry named fields, so
+`queries/scala/tags.scm` is the whole extraction: classes, objects and package objects are class rows, traits are
+interfaces, every `def` is a function, and each type of an `extends … with …` clause is a `@reference.base`
+capture (`LangFacts::basesAsCaptures`). Two fields REPEAT — `extends_clause`'s `type:` and `import_declaration`'s
+`path:` — and a pattern that names a repeated field matches its first child only, so those two patterns match the
+children unfielded; the gate's base arm is the regression. Three readers are C++. `scalaEnclosingScopeOf`
+(`ingest_names.h`, one owner climb shared with Kotlin's walker, `namedOwnerScopeOf`) scopes a member to the class, object, trait or enum that holds it and stops at a `given`, an
+`extension` and an anonymous `new T { … }`, whose members belong to no named owner. `scalaMemberReceiver` (`ingest_scala.h`) gives a
+member call FE-B's shape from both of its spellings, `recv.f( x )` and the infix `recv f x`
+(`LangFacts::infixMemberCalls`). `scalaIndentTooDeep` is the pre-parse guard below. A class and its companion
+object are two definitions of one name — neither a collision to decline nor a declaration to collapse — and the
+map merges them into one row with `overloads="2"`.
+
+Scala is a call graph of its own: it is NOT in the JVM bridge yet (`edgeFamily` stays empty), so a Scala call never
+binds a `.java` or `.kt` definition, or the reverse. The invariant that comes with that — adding `.scala` files
+moves no Java or Kotlin edge — rests on two decisions. The decl/def collapse runs by name before any language
+filter, so Scala is a collapse family of its own (`collapseFamilyOf`, `graph.h`): a Scala body evicts no Java or
+Kotlin declaration. And Scala stays out of `ReceiverEvidence`'s method table, which is keyed by class name across
+languages: its one receiver rule, `Narrower::rule2cMemberRoot` (`resolve.h`, `LangFacts::memberRootNamesClass`), is
+asked for a Scala reference only — `Obj.m()` whose root names an in-repo class-like definition reaches that type's
+own `m`, or the one base defining it. Every other member call keeps the by-name ladder: Scala records no typed
+locals, and `this.m()`, `super.m()` and trait linearization are not modelled. Stated floors, each pinned by an arm
+of `test/scalacheck.sh`: a paren-less member access (`xs.size`) is a field read or a nullary call and is no edge;
+symbolic operators and postfix calls are no edges; implicit conversions, `given`/`using` resolution and
+`for`-comprehension desugaring name no call the source writes; `val`/`var`/`given` names and enum cases are not
+symbols; `.sc` and `.sbt` are not routed (SuperCollider shares `.sc`).
+
+The external scanner keeps one `int16_t` per open indentation region and `serialize()` returns 0 once that stack no
+longer fits tree-sitter's 1024-byte buffer: no out-of-bounds write and no abort, but past about 505 open regions the
+layout state is dropped and what follows parses under a wrong scope with no ERROR node. A file holding more than
+`kMaxScalaIndentDepth` (256) indentation widths open at once is therefore refused before the parse and rowed by
+`--skipped` (`why="nest-refused"`, the shared `refuseNesting` guard); the deepest file in the 42,861 measured is at
+22. The scanner's `int16_t` blank-run counters saturate instead of truncating at 32,768
+(`third_party/patches/scala/001-layout-counter-saturate`). String interpolation nests on the parser's stack, not
+the scanner's, and 3,000 nested interpolations parse. Complexity is counted by the shared walk
+(`ingest_metrics.h`): `&&`/`||` are an `infix_expression` whose operator is read like any other join, `do … while`
+is the grammar's own `do_while_expression`, and a `catch` is one pattern match whose first `case` is the catch itself
+and every further `case` one more decision (`cc_scalaCatchArm`; `test/cxparitycheck.sh`, `sc.scala` and `sc3.scala`).
+`test/scalacheck.sh` covers extraction in both syntaxes, the
+decoy, bases and imports, the unbridged state from both sides, the Java/Kotlin invariant, hostile indentation cold
+and warm, and determinism.
+
 <a id="clojure-extraction"></a>
 **Clojure extraction.** The vendored Yogthos parser is a fork of Sogaiu's grammar. The grammar
 rules match at the pinned revisions, while Yogthos' generated ABI-15 parser completed 4,930 of 4,933

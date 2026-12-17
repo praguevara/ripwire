@@ -3,9 +3,9 @@
 # metric-labels, research audit 2026-11-26 item 9).
 #
 # WHY. --arch judges an edge only when the include/import graph draws it. A file in a language that draws no file edge (Go,
-# Java, Swift... LangFacts::fileEdges Unmeasured) or of a code extension this build does not index at all (.scala, .hs, .vue...)
+# Java, Swift... LangFacts::fileEdges Unmeasured) or of a code extension this build does not index at all (.hs, .zig, .vue...)
 # has imports nothing ever read, so a rule over it was never checked for that file. The base answered such a tree exactly as a
-# clean one: `deny ui -> db` over ui/Panel.scala importing db printed violations="0" and exited 0, in --baseline mode with no
+# clean one: `deny ui -> db` over ui/Panel.scala (unindexed then) importing db printed violations="0" and exited 0, in --baseline mode with no
 # stderr line at all. The identity-hashed baseline is already the right design (arXiv 2610.41276: identity ratchets 480/480
 # scenarios, count-only 360/480); what it lacked was OBSERVATION QUALIFICATION. Now <arch> carries unqualified=N (files on a
 # rule's FROM side whose imports were unresolved or unindexed), each such rule a <rule text= unqualified= verdict="unknown"> row,
@@ -13,7 +13,8 @@
 # baseline modes); arm (X) pins that, so a future exit-code change is a decision this gate makes visible, not a drift.
 #
 # ARMS (each built under mktemp; red on base 5f4b50415 unless marked control):
-#   (A) plain --arch, one rule-bound .scala file: unqualified="1", the rule row reads unknown, stderr says UNKNOWN
+#   (A) plain --arch, one rule-bound .hs file: unqualified="1", the rule row reads unknown, stderr says UNKNOWN (the fixture was a
+#       .scala file until Scala became an indexed language, 2026-12-17; a Scala file still reads unknown, by (G)'s path)
 #   (B) --baseline (the brief's red arm: exit 0 and silent on base) and (U) --baseline-update: the same disclosure
 #   (G) a Go file (indexed, no file edges) on the FROM side counts the same way
 #   (W) `deny * -> db`: a wildcard FROM puts every layered file under the rule
@@ -44,7 +45,7 @@ tree(){
     printf 'int store();\n' >"$1/db/store.h"
     printf 'layer ui = ui/\nlayer db = db/\n%s\n' "$2" >"$1/rules.txt"
 }
-SCALA='import db.Store\nobject Panel { def show() = Store.get() }\n'
+UNIDX='module Panel where\nimport Db.Store\nshow_ = get\n'
 # run DIR TAG args... — stdout to $TMP/TAG.out, stderr to $TMP/TAG.err, exit code to $TMP/TAG.rc; from inside DIR (the sidecar is CWD-relative)
 run(){ local d="$1" t="$2"; shift 2; ( cd "$d" && perl -e 'alarm 60; exec @ARGV' "$BIN" . "$@" --no-cache >"$TMP/$t.out" 2>"$TMP/$t.err" </dev/null ); echo $? >"$TMP/$t.rc"; }
 rc(){ cat "$TMP/$1.rc"; }
@@ -76,7 +77,7 @@ cleanArm(){
 }
 
 echo "=== (A) plain --arch, one rule-bound unindexed-language file ==="
-T="$TMP/scala"; tree "$T" 'deny ui -> db'; printf "$SCALA" >"$T/ui/Panel.scala"
+T="$TMP/scala"; tree "$T" 'deny ui -> db'; printf "$UNIDX" >"$T/ui/Panel.hs"
 run "$T" a --arch=rules.txt
 unknownArm "(A)" a "deny ui -> db" 1
 
@@ -93,17 +94,17 @@ run "$G" g --arch=rules.txt
 unknownArm "(G)" g "deny ui -> db" 1
 
 echo "=== (W) a wildcard FROM ==="
-W="$TMP/star"; tree "$W" 'deny * -> db'; printf "$SCALA" >"$W/ui/Panel.scala"
+W="$TMP/star"; tree "$W" 'deny * -> db'; printf "$UNIDX" >"$W/ui/Panel.hs"
 run "$W" w --arch=rules.txt
 unknownArm "(W)" w "deny * -> db" 1
 
 echo "=== (P) a deny path-rule ==="
-P="$TMP/path"; tree "$P" 'deny path ui/.* -> db/.*'; printf "$SCALA" >"$P/ui/Panel.scala"
+P="$TMP/path"; tree "$P" 'deny path ui/.* -> db/.*'; printf "$UNIDX" >"$P/ui/Panel.hs"
 run "$P" p --arch=rules.txt
 unknownArm "(P)" p "deny path ui/.* -> db/.*" 1
 
 echo "=== (V) a real violation beside the unjudged file ==="
-V="$TMP/viol"; tree "$V" 'deny ui -> db'; printf "$SCALA" >"$V/ui/Panel.scala"; printf '#include "../db/store.h"\nint ui() { return store(); }\n' >"$V/ui/view.cpp"
+V="$TMP/viol"; tree "$V" 'deny ui -> db'; printf "$UNIDX" >"$V/ui/Panel.hs"; printf '#include "../db/store.h"\nint ui() { return store(); }\n' >"$V/ui/view.cpp"
 run "$V" v --arch=rules.txt
 if [ "$( rc v )" = 2 ]; then ok "(V) exit 2: the C++ violation still gates"; else no "(V) exit $( rc v ), expected 2"; fi
 unknownArm "(V)" v "deny ui -> db" 1
@@ -121,11 +122,11 @@ grep -q 'unqualified=N:' "$TMP/af.out" && grep -q 'verdict=unknown' "$TMP/af.out
 if cmp -s <( payload a | sed "s/ schema=\"[^\"]*\"//" ) <( payload af ); then ok "(L) payload byte-identical under both dialects"; else no "(L) payload differs between compact and full"; fi
 
 echo "=== (N) controls: nothing unjudged on a rule's FROM side ==="
-N1="$TMP/outside"; tree "$N1" 'deny ui -> db'; printf "$SCALA" >"$N1/docs/Panel.scala"
+N1="$TMP/outside"; tree "$N1" 'deny ui -> db'; printf "$UNIDX" >"$N1/docs/Panel.hs"
 run "$N1" n1 --arch=rules.txt; cleanArm "(N1) the file outside every layer" n1
 N2="$TMP/txt"; tree "$N2" 'deny ui -> db'; printf 'import db notes\n' >"$N2/ui/notes.txt"
 run "$N2" n2 --arch=rules.txt; cleanArm "(N2) a non-code .txt under the layer" n2
-N3="$TMP/toside"; tree "$N3" 'deny ui -> db'; printf "$SCALA" >"$N3/db/Store.scala"
+N3="$TMP/toside"; tree "$N3" 'deny ui -> db'; printf "$UNIDX" >"$N3/db/Store.hs"
 run "$N3" n3 --arch=rules.txt; cleanArm "(N3) the file on the TO side only" n3
 N4="$TMP/plain"; tree "$N4" 'deny ui -> db'
 run "$N4" n4 --arch=rules.txt; cleanArm "(N4) a tree with no such file" n4

@@ -75,6 +75,7 @@ is why the sizes are what they are — `parser.c` is one big static table, not h
 | `deps/clojure` | tree-sitter-clojure v0.0.14 (ABI 15) | Sogaiu, Yogthos and contributors | CC0-1.0 | `8ec8407eada5f29728d746a46cbe6115938b5422` | https://github.com/yogthos/tree-sitter-clojure | 0.8 MB |
 | `deps/proto` | tree-sitter-proto v0.6.0 (ABI 15) | Mohammad Ashar Khan and contributors | MIT | `6c878d18628ebbff3474479d2fdd6d8ba1954c3e` | https://github.com/coder3101/tree-sitter-proto | 332 KB |
 | `deps/smali` | tree-sitter-smali (ABI 14) | Yotam Nachum, Amaan Qureshi and contributors | MIT | `fdfa6a1febc43c7467aa7e937b87b607956f2346` | https://github.com/tree-sitter-grammars/tree-sitter-smali | 1.6 MB |
+| `deps/scala` | tree-sitter-scala v0.26.15 (ABI 15; the tag's commit, the newest release when vendored; the scanner carries `third_party/patches/scala/001`) | Max Brunsfeld, GitHub and contributors | MIT | `2fa089df25c34d701f8cf1a3182c1cb6e5db72b3` | https://github.com/tree-sitter/tree-sitter-scala | 31 MB |
 | `deps/doctest` | doctest (v2.4.12) | Viktor Kirilov | MIT | `1da23a3e8119ec5cce4f9388e91b065e20bf06f5` | https://github.com/doctest/doctest | 0.7 MB |
 
 Notes:

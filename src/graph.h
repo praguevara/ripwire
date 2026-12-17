@@ -1995,11 +1995,17 @@ private:
 };
 
 // The decl/def collapse FAMILY of a language (collapseDeclarationsOfName below): a definition evicts a declaration only
-// inside its own family. Kotlin is 1, Ruby is 2, and every other language shares 0.
-inline constexpr std::size_t kCollapseFamilies = 3u;
+// inside its own family. Kotlin is 1, Ruby is 2, Scala is 3, and every other language shares 0.
+inline constexpr std::size_t kCollapseFamilies = 4u;
 inline std::size_t collapseFamilyOf( Lang lang ) noexcept
 {
-    return lang == Lang::Kotlin ? 1u : lang == Lang::Ruby ? 2u : 0u;
+    switch( lang )
+    {
+        case Lang::Kotlin: return 1u;
+        case Lang::Ruby:   return 2u;
+        case Lang::Scala:  return 3u;
+        default:           return 0u;
+    }
 }
 
 // THE DECL/DEF COLLAPSE, one name at a time (buildGraph step 1e; adversarial-review #1). A C++ header declaration and its
@@ -2023,6 +2029,11 @@ inline std::size_t collapseFamilyOf( Lang lang ) noexcept
 //     a same-named C declaration — a C extension's header — and the C call read unresolved. In its own family a Ruby
 //     symbol evicts nothing and is never evicted. A tree without a .rb file collapses byte-identically.
 //     Gate: test/rubybarecallcheck.sh ("Ruby has no declarations").
+//     Scala is the fourth, for Kotlin's reason: a Scala `def` with a body is no definition of a Java or Kotlin interface
+//     method, and collapsed with them it evicted that declaration — so ADDING a .scala file took a Java call's only
+//     target away (the collapse runs by name before any language filter, so this holds with Scala outside the JVM
+//     bridge too). Inside the family a Scala body still evicts an abstract Scala `def` of its name. A tree without a
+//     .scala file collapses byte-identically. Gate: test/scalacheck.sh, the invariant arms.
 // One pass marks which keys hold a definition and one keeps — O(K) per name, where the per-root version it replaces
 // rescanned the name's ids once per declaration. `ids` keeps its order, and is untouched when nothing is evicted.
 inline void collapseDeclarationsOfName( const IngestResult& ing, bool multiRoot, rw::SmallVec<NodeId, 2>& ids )

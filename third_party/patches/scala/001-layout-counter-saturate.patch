@@ -1,0 +1,68 @@
+diff --git a/third_party/deps/scala/src/scanner.c b/third_party/deps/scala/src/scanner.c
+index 9fbaa5a7..8b58feea 100644
+--- a/third_party/deps/scala/src/scanner.c
++++ b/third_party/deps/scala/src/scanner.c
+@@ -922,7 +922,9 @@
+     int16_t width = 0;
+     while (lexer->lookahead == ' ' || lexer->lookahead == '\t') {
+       advance(lexer);
+-      width++;
++      // RIPWIRE_VENDOR_PATCH(scala/001-layout-counter-saturate): an int16_t count of one line's leading blanks; see the
++      // site in tree_sitter_scala_external_scanner_scan for the reason.
++      if (width < INT16_MAX) width = (int16_t)(width + 1);
+     }
+     if (!lexer->eof(lexer) && lexer->lookahead != '\n' &&
+         lexer->lookahead != '\r') {
+@@ -1378,11 +1380,16 @@
+ 
+   while (is_space(lexer->lookahead)) {
+     if (lexer->lookahead == '\n') {
+-      newline_count++;
++      // RIPWIRE_VENDOR_PATCH(scala/001-layout-counter-saturate): newline_count and indentation_size are int16_t, and
++      // `x++` promotes to int and stores back: an implicit truncation once a run of blank lines or
++      // of blanks reaches 32,768. That is a hard abort under ripwire's G1 sanitizer stack
++      // (-fsanitize=integer, -fno-sanitize-recover=all) and a wrapped, negative count in a plain
++      // build. Saturate at INT16_MAX: every run a real file holds counts exactly as upstream does.
++      if (newline_count < INT16_MAX) newline_count = (int16_t)(newline_count + 1);
+       indentation_size = 0;
+     }
+     else {
+-      indentation_size++;
++      if (indentation_size < INT16_MAX) indentation_size = (int16_t)(indentation_size + 1);
+     }
+     skip(lexer);
+   }
+@@ -1788,7 +1795,11 @@
+          (int16_t)(lexer->lookahead & 0x7FFF) == scanner->last_char &&
+          lexer->get_column(lexer) == (uint32_t)scanner->last_column)
+     ) {
+-      newline_count += scanner->last_newline_count;
++      // RIPWIRE_VENDOR_PATCH(scala/001-layout-counter-saturate): the sum of two int16_t counts stored back into one;
++      // saturate it like the increments it is made of.
++      newline_count = (int16_t)(scanner->last_newline_count > INT16_MAX - newline_count
++                                    ? INT16_MAX
++                                    : newline_count + scanner->last_newline_count);
+       if (!is_eof) {
+         line_indent = scanner->last_column;
+       }
+@@ -2162,7 +2173,8 @@
+ 
+   while (is_space(lexer->lookahead)) {
+     if (lexer->lookahead == '\n') {
+-      newline_count++;
++      // RIPWIRE_VENDOR_PATCH(scala/001-layout-counter-saturate): see the first site of this patch.
++      if (newline_count < INT16_MAX) newline_count = (int16_t)(newline_count + 1);
+     }
+     skip(lexer);
+   }
+@@ -2627,7 +2639,9 @@
+     int16_t width = 0;
+     while (lexer->lookahead == ' ' || lexer->lookahead == '\t') {
+       advance(lexer);
+-      width++;
++      // RIPWIRE_VENDOR_PATCH(scala/001-layout-counter-saturate): an int16_t count of one line's leading blanks, as at the
++      // other sites of this patch: saturate instead of truncating at 32,768.
++      if (width < INT16_MAX) width = (int16_t)(width + 1);
+     }
+     // A blank line ends the expression (scalac's NEWLINES), and so does a
+     // line that closes the indentation region (scalac's OUTDENT).

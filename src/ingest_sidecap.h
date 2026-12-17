@@ -1528,6 +1528,7 @@ inline constexpr ExtractFamily kExtractFamilyByLang[] = {
     ExtractFamily::Scripting,        // Clojure
     ExtractFamily::DocsData,         // Proto
     ExtractFamily::JvmDotNet,        // Smali — Dalvik bytecode, the same family as Java and Kotlin
+    ExtractFamily::JvmDotNet,        // Scala — a JVM language, profiled with Java and Kotlin
 };
 static_assert( std::size( kExtractFamilyByLang ) == kLangCount, "one profile family row per Lang, in enumerator order" );
 static_assert( kExtractFamilyByLang[ std::size_t( Lang::Kotlin ) ] == ExtractFamily::JvmDotNet && kExtractFamilyByLang[ std::size_t( Lang::C ) ] == ExtractFamily::CFamily,

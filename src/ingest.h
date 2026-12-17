@@ -135,6 +135,17 @@ constexpr std::uint32_t kMaxMdBlockDepth = 200u;
 // nowinandroid, ktor and retrofit the deepest nesting is 2 (61 files; every other file is at 0 or 1).
 constexpr std::uint32_t kMaxKotlinStringNestDepth = 128u;
 
+// Scala-lane indentation ceiling (companion prescan: scalaIndentTooDeep in ingest_scala.h) — ANSWER-HONESTY load-bearing, not
+// memory safety. tree-sitter-scala's external scanner keeps one int16_t per OPEN indentation region, and its serialize() refuses
+// to write once `( indents.size + 7 ) * sizeof( int16_t )` passes tree-sitter's 1024-byte buffer: it returns 0. No out-of-bounds
+// write and no abort — but past 505 open regions the scanner's whole layout state is dropped and the parse carries on from a reset
+// one, with no ERROR node to count. Measured on the vendored v0.26.15 (2026-12-17): under 700 nested `if … then` lines a top-level
+// `def` written after them is indexed as a member of the enclosing object, degraded_parse="0" — a wrong scope nothing discloses. So
+// the file is refused before the parse and rowed in --skipped (why="nest-refused"). 256 is about 2x under the reset and more than
+// 11x over real code: across the 42,861 .scala/.sc files of the eight parse-rate corpora (CMakeLists.txt, the scala grammar's
+// comment) the deepest stack this prescan counts is 22 (lila app/controllers/Auth.scala); 38,753 files stay under 8.
+constexpr std::uint32_t kMaxScalaIndentDepth = 256u;
+
 // ── §L1 skip taxonomy / parse health ────────────────────────────────────────────────────────────────
 // How many ROWS --skipped will itemize per drop class before it stops collecting them. The COUNTS
 // beside the rows stay exact (they are incremented past the cap); only the itemization is bounded, and
