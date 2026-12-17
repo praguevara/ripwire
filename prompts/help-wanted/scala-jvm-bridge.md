@@ -13,8 +13,12 @@ red-first gate — plus one resolver change that comes with an invariant that mu
 
 > **Status 2026-12-17: the first half is in the tree.** Scala is an indexed language — vendored grammar (v0.26.15),
 > `queries/scala/tags.scm`, `src/ingest_scala.h`, `test/scalacheck.sh`, the hostile-nesting layers, its own collapse
-> family — and it is OUTSIDE the JVM bridge (`edgeFamily` empty). The invariant below already holds and is gated:
-> adding `.scala` files moves no Java-only or Kotlin-only edge. **What remains is the bridge itself**: the ordered
+> family — and it is OUTSIDE the JVM bridge (`edgeFamily` empty). The invariant below is gated for what the collapse
+> and the bridge could break (same-name Scala definitions move no Java or Kotlin row), and it does NOT yet hold for
+> whole repositories: the by-name ladder reads every language's definitions before the language filter, and on
+> apache/pekko indexing the Scala files moved 231 of 10,824 Java symbols' edge counts (`test/scalacheck.sh`, the SCOPE
+> note and the floor arm with its Python twin). Closing that is part of the second half. **What remains is the bridge
+> itself** and that resolver work: the ordered
 > Java/Kotlin/Scala family, own-language-first candidate keeping for three languages, and the arity work. Read the
 > "Scala extraction" section of `docs/ARCHITECTURE.md` and `changelog.d/scala.md` (or the release notes) for what
 > the first half decided, and skip the steps of this prompt that vendor the grammar and write the extraction.

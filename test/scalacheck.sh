@@ -301,7 +301,12 @@ RUNS_EXIT=$?
     || no "blank runs: exit $RUNS_EXIT (134 = an abort): $( tail -c 300 "$TMP/runs.xml" ) $( head -c 300 "$TMP/runs.err" )"
 
 echo
-echo "=== THE INVARIANT: adding .scala files moves no Java or Kotlin edge ==="
+echo "=== THE INVARIANT ARMS: Scala definitions of the same names move no Java or Kotlin row ==="
+# SCOPE, measured and stated (2026-12-17): these arms hold what the collapse and the bridge could break. They do NOT show that no
+# Java edge ever moves in a mixed repository, and it is not true: the resolver's by-name rules read every language's definitions
+# before any language filter, Scala's now among them (the floor arm after this block pins one, beside its Python twin). On
+# apache/pekko (603 .java, 2,895 .scala) indexing the Scala files moved the caller or callee count of 231 of 10,824 Java symbols:
+# 173 of 417,936 Java out-edges lost, 315 gained, every sampled one a by-name edge between two Java symbols.
 # Scala is outside the JVM bridge (LangFacts::edgeFamily), and two things could still move a Java or Kotlin edge when a .scala
 # file appears: the decl/def collapse, which runs by NAME before any language filter (graph.h collapseFamilyOf — Scala is a family
 # of its own so a Scala body evicts no Java or Kotlin declaration), and any receiver table keyed by class name across languages
@@ -433,6 +438,31 @@ grep -q 'n="onlyKotlin"' "$TMP/inv_mut.xml" && ! grep -q 'Only.kt' "$TMP/inv_mut
 grep -q '<s t="fn" n="cross"[^>]*><c n="onlyKotlin"' "$TMP/inv_mut.xml" \
     && no "invariant mutation: Bridge.cross (Java) bound the Scala onlyKotlin — Scala is not in the JVM bridge yet" \
     || ok "invariant mutation: with no Kotlin definition, the Java call binds nothing — it does not reach the Scala namesake (no bridge)"
+
+echo
+echo "=== FLOOR: the by-name ladder is language-blind, so a Scala local def can move a Java edge (as a Python one does) ==="
+# A cross-directory Java call with ONE Java candidate binds by name. A function-local definition of that name ANYWHERE in the
+# tree makes the resolver decline it, whatever language the local def is written in: the rule runs before the language filter.
+# That is the base's behaviour for every language pair (the Python twin below is green on a binary without Scala), so it is not
+# Scala's to change here, and it is why the invariant above is stated for same-name definitions, not for whole repositories.
+# When the resolver learns to ignore an unreachable language's local defs, BOTH twins flip together and this arm is rewritten.
+floorTree(){   # $1 = dir
+    mkdir -p "$1/a" "$1/b" "$1/c"
+    printf 'package a;\nclass User {\n  int run(Builder b) {\n    final Shape<Integer> s = b.add(1);\n    return s.port();\n  }\n}\n' >"$1/a/User.java"
+    printf 'package b;\nclass Stage { int port() { return 1; } }\n' >"$1/b/Stage.java"
+}
+floorCallees(){ "$BIN" "$1" --no-cache --callees=a/User.java:run 2>/dev/null | grep -o '<\(s\|dc\) [^>]*n="port"[^>]*>' | tr '\n' ' '; }
+floorTree "$TMP/floor_j"
+floorTree "$TMP/floor_s"; printf 'package x\nclass S {\n  def g = {\n    def port: Int = 1\n    port\n  }\n}\n' >"$TMP/floor_s/c/F.scala"
+floorTree "$TMP/floor_m"; printf 'package x\nobject T {\n  def port: Int = 1\n}\n' >"$TMP/floor_m/c/F.scala"
+floorTree "$TMP/floor_p"; printf 'def g():\n    def port():\n        return 1\n    return port()\n' >"$TMP/floor_p/c/f.py"
+FLOOR_J="$( floorCallees "$TMP/floor_j" )"; FLOOR_S="$( floorCallees "$TMP/floor_s" )"; FLOOR_M="$( floorCallees "$TMP/floor_m" )"; FLOOR_P="$( floorCallees "$TMP/floor_p" )"
+case "$FLOOR_J" in *'p="b/Stage.java:2"'*) ok "floor: premise — Java only, User.run binds Stage.port by name" ;; *) no "floor: premise — the Java-only tree has no run -> port edge: $FLOOR_J" ;; esac
+case "$FLOOR_M" in *'p="b/Stage.java:2"'*) ok "floor: a Scala MEMBER def named port leaves the Java edge alone" ;; *) no "floor: a Scala member def moved the Java edge: $FLOOR_M" ;; esac
+case "$FLOOR_P" in *'via="declined"'*) ok "floor: premise — a PYTHON local def named port declines the Java call (the base's own rule, no Scala involved)" ;;
+    *) no "floor: the Python twin no longer declines ($FLOOR_P) — the by-name rule changed; re-read this floor and the SCOPE note above" ;; esac
+case "$FLOOR_S" in *'via="declined"'*) ok "floor: a SCALA local def named port declines it the same way — disclosed, not hidden (SCOPE note above)" ;;
+    *) no "floor: the Scala twin no longer matches the Python one ($FLOOR_S) — if the rule became language-aware, rewrite this arm and the SCOPE note" ;; esac
 
 echo
 echo "=== determinism, warm == cold, relative == absolute root ==="

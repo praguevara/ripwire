@@ -286,14 +286,18 @@ object are two definitions of one name — neither a collision to decline nor a 
 map merges them into one row with `overloads="2"`.
 
 Scala is a call graph of its own: it is NOT in the JVM bridge yet (`edgeFamily` stays empty), so a Scala call never
-binds a `.java` or `.kt` definition, or the reverse. The invariant that comes with that — adding `.scala` files
-moves no Java or Kotlin edge — rests on two decisions. The decl/def collapse runs by name before any language
+binds a `.java` or `.kt` definition, or the reverse. The invariant that comes with that — a Scala definition of
+the same name moves no Java or Kotlin edge — rests on two decisions. The decl/def collapse runs by name before any language
 filter, so Scala is a collapse family of its own (`collapseFamilyOf`, `graph.h`): a Scala body evicts no Java or
 Kotlin declaration. And Scala stays out of `ReceiverEvidence`'s method table, which is keyed by class name across
 languages: its one receiver rule, `Narrower::rule2cMemberRoot` (`resolve.h`, `LangFacts::memberRootNamesClass`), is
 asked for a Scala reference only — `Obj.m()` whose root names an in-repo class-like definition reaches that type's
 own `m`, or the one base defining it. Every other member call keeps the by-name ladder: Scala records no typed
-locals, and `this.m()`, `super.m()` and trait linearization are not modelled. Stated floors, each pinned by an arm
+locals, and `this.m()`, `super.m()` and trait linearization are not modelled. The invariant is NOT that no
+Java edge moves in a mixed repository: the by-name ladder reads every language's definitions before the language
+filter, so a function-local Scala `def` declines a cross-directory by-name Java call of that name exactly as a
+Python one does (the gate's floor arm holds both twins). On apache/pekko, indexing 2,895 `.scala` files moved the
+caller or callee count of 231 of 10,824 Java symbols (173 of 417,936 Java out-edges lost, 315 gained). Stated floors, each pinned by an arm
 of `test/scalacheck.sh`: a paren-less member access (`xs.size`) is a field read or a nullary call and is no edge;
 symbolic operators and postfix calls are no edges; implicit conversions, `given`/`using` resolution and
 `for`-comprehension desugaring name no call the source writes; `val`/`var`/`given` names and enum cases are not
