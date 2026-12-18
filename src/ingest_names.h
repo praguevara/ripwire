@@ -1794,6 +1794,29 @@ inline std::string enclosingScopeOf( TSNode node, std::string_view src )
     return {};
 }
 
+// The owner climb Kotlin's and Scala's walkers share: from a definition's name up to the nearest enclosing owner that names
+// something else. `ownerNameOf( ancestor, its kind )` answers for one ancestor — nullopt STOPS the climb (the definition has no
+// named owner: ""), a null node keeps climbing (not an owner, or an anonymous one), and a name node is the owner's name unless
+// it is `nameNode` itself (the definition being scoped: its scope is whatever encloses it), which keeps climbing too.
+template<typename OwnerNameOf>
+inline std::string namedOwnerScopeOf( TSNode nameNode, std::string_view src, OwnerNameOf&& ownerNameOf )
+{
+    for( TSNode p = parentOf( nameNode ); !ts_node_is_null( p ); p = parentOf( p ) )
+    {
+        const std::optional<TSNode> name = ownerNameOf( p, ts_node_type( p ) );
+        if( !name )
+        {
+            return {};
+        }
+        if( ts_node_is_null( *name ) || ts_node_eq( *name, nameNode ) )
+        {
+            continue;
+        }
+        return std::string( nodeTextOf( *name, src ) );
+    }
+    return {};
+}
+
 // Kotlin: the enclosing class/object/companion-object of a definition. Not folded into the shared
 // enclosingScopeOf for two reasons, each sufficient alone. (1) Its scope-owner kinds carry NO `name:`
 // field in this grammar — class_declaration/object_declaration/companion_object expose the name only as
@@ -1806,25 +1829,31 @@ inline std::string enclosingScopeOf( TSNode node, std::string_view src )
 // so a member of one scopes to the class that owns it.
 inline std::string kotlinEnclosingScopeOf( TSNode nameNode, std::string_view src )
 {
-    for( TSNode p = parentOf( nameNode ); !ts_node_is_null( p ); p = parentOf( p ) )
+    return namedOwnerScopeOf( nameNode, src, []( TSNode p, const char* t ) noexcept -> std::optional<TSNode>
     {
-        const char* t = ts_node_type( p );
-        const bool scopeOwner =    kindIs( t, "class_declaration" )
-                                 || kindIs( t, "object_declaration" )
-                                 || kindIs( t, "companion_object" );
-        if( !scopeOwner )
+        const bool scopeOwner = kindIs( t, "class_declaration" ) || kindIs( t, "object_declaration" ) || kindIs( t, "companion_object" );
+        return scopeOwner ? firstChildOfType( p, "type_identifier" ) : TSNode{};   // null for an anonymous companion object: walked through
+    } );
+}
+
+// Scala: the enclosing class, object, package object, trait or enum of a definition, read from the owner's `name:` field. The
+// definition's own node is walked through (a scope is what ENCLOSES a definition), so a class and its companion object both read
+// "" at file level and their members read the one name the two share — the name `Circle.apply( … )` is written with.
+// "" at file level, and for a member of an owner that names nothing the index keeps: a `given … with` body, an `extension` block
+// and the template of a `new T { … }`. The walk STOPS at those rather than climbing through them, because a method of an anonymous
+// class inside `class C` is no member of C, and scoping it there would let a bare call in C narrow to it.
+inline std::string scalaEnclosingScopeOf( TSNode nameNode, std::string_view src )
+{
+    return namedOwnerScopeOf( nameNode, src, []( TSNode p, const char* t ) noexcept -> std::optional<TSNode>
+    {
+        if( kindIs( t, "given_definition" ) || kindIs( t, "extension_definition" ) || kindIs( t, "instance_expression" ) )
         {
-            continue;
+            return std::nullopt;
         }
-        const TSNode nm = firstChildOfType( p, "type_identifier" );
-        if( ts_node_is_null( nm ) || ts_node_eq( nm, nameNode ) )
-        {
-            continue;   // anonymous companion object (walk through to whatever encloses IT), OR this
-                         // IS the definition being scoped (its scope is what encloses it) — same outcome
-        }
-        return std::string( nodeTextOf( nm, src ) );
-    }
-    return {};
+        const bool owner =    kindIs( t, "class_definition" ) || kindIs( t, "object_definition" ) || kindIs( t, "trait_definition" )
+                           || kindIs( t, "enum_definition" ) || kindIs( t, "package_object" );
+        return owner ? fieldChild( p, NodeField::Name ) : TSNode{};
+    } );
 }
 
 // Proto (PROTO-INDEX): the enclosing message, enum or service of a definition: a nested message's or enum's owner, an
@@ -1867,6 +1896,7 @@ inline std::string defScopeOf( Lang lang, TSNode nameNode, std::string_view src 
     case DefScopeWalker::Rust:   return rustEnclosingScopeOf( nameNode, src, /*includeModules=*/true );
     case DefScopeWalker::Kotlin: return kotlinEnclosingScopeOf( nameNode, src );
     case DefScopeWalker::Proto:  return protoEnclosingScopeOf( nameNode, src );
+    case DefScopeWalker::Scala:  return scalaEnclosingScopeOf( nameNode, src );
     case DefScopeWalker::None:   break;
     }
     return {};

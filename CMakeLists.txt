@@ -312,6 +312,7 @@ set(_ripwire_query_names
   proto
   python
   ruby
+  scala
   smali
   rust
   swift
@@ -595,6 +596,18 @@ add_ts_grammar(proto https://github.com/coder3101/tree-sitter-proto.git 6c878d18
 # (queries/smali/tags.scm); fields, strings, switches and .super/.implements are not symbols.
 add_ts_grammar(smali https://github.com/tree-sitter-grammars/tree-sitter-smali.git fdfa6a1febc43c7467aa7e937b87b607956f2346)  # ABI 14
 
+# Scala (.scala; .sc and .sbt are not routed, src/ingest_crawl.h): the official tree-sitter org grammar, Scala 2 and Scala 3 (braces and significant indentation). v0.26.15 -> ABI 15,
+# inside [13, 15] for core v0.26.9. Ships a scanner.c (indentation regions, string interpolation, nested comments) which the macro
+# picks up; it is STATEFUL (an indent stack) and its serialize() checks the whole write against the buffer before copying, returning
+# 0 when it does not fit — no overrun, but the layout state is dropped, so ripwire refuses a file that deep before the parse
+# (kMaxScalaIndentDepth, src/ingest.h). PARSE RATE MEASURED before vendoring (STEP 0 of prompts/add-a-language.md,
+# 2026-12-17): 42,313 of 42,861 real .scala/.sc files parse with zero ERROR/MISSING nodes (98.72%; 114,749 error bytes of 196.0 MB,
+# 0.059%) across scala/scala, scala/scala3, apache/spark, typelevel/cats, zio/zio, apache/pekko, lichess-org/lila and
+# playframework/playframework. Outside the two compilers' own test inputs (deliberately invalid or exotic syntax) it is 20,101 of
+# 20,123 (99.89%, 0.003% error bytes). The blind spots are in queries/scala/tags.scm and test/scalacheck.sh. PATCHED once:
+# third_party/patches/scala/001-layout-counter-saturate.patch (the scanner's int16_t line and width counters saturate instead of wrapping).
+add_ts_grammar(scala https://github.com/tree-sitter/tree-sitter-scala.git 2fa089df25c34d701f8cf1a3182c1cb6e5db72b3)  # v0.26.15, ABI 15
+
 # PHP (.php): the official tree-sitter org grammar. Like TypeScript this repo hosts TWO sub-grammars
 # in subdirectories — `php/` (the full one: HTML text interleaved with `<?php … ?>` blocks) and
 # `php_only/` (no surrounding text). ONLY `php/` is vendored and built: a real .php file in a real
@@ -703,6 +716,7 @@ set(RIPWIRE_TS_OBJECTS
   $<TARGET_OBJECTS:ts_clojure>
   $<TARGET_OBJECTS:ts_proto>
   $<TARGET_OBJECTS:ts_smali>
+  $<TARGET_OBJECTS:ts_scala>
   $<TARGET_OBJECTS:ts_elixir>
   $<TARGET_OBJECTS:ts_php>
   $<TARGET_OBJECTS:ts_toml>
@@ -1005,7 +1019,7 @@ endif()
 set(RIPWIRE_GRAMMAR_TARGETS
   ts_cpp ts_python ts_go ts_rust ts_tsts ts_tstsx ts_swift ts_objc
   ts_javascript ts_bash ts_java ts_ruby ts_json ts_toml ts_yaml ts_csharp ts_c ts_cuda ts_markdown
-  ts_php ts_lua ts_elixir ts_dart ts_kotlin ts_gdscript ts_clojure ts_proto ts_smali)
+  ts_php ts_lua ts_elixir ts_dart ts_kotlin ts_gdscript ts_clojure ts_proto ts_smali ts_scala)
 set(RIPWIRE_RUNTIME_COMPILE_TARGETS ripwire_probe ripwire tree-sitter ${RIPWIRE_GRAMMAR_TARGETS})
 set(RIPWIRE_RUNTIME_LINK_TARGETS ripwire_probe ripwire)
 # The C++ subset of the compile list — the only targets that include a C++ standard library at all, and so
@@ -1610,6 +1624,7 @@ if(RIPWIRE_FUZZ)
   add_ripwire_fuzzer(clojure    tree_sitter_clojure    clojure)
   add_ripwire_fuzzer(proto      tree_sitter_proto      proto)
   add_ripwire_fuzzer(smali      tree_sitter_smali      smali)
+  add_ripwire_fuzzer(scala      tree_sitter_scala      scala)
   add_custom_target(ripwire_fuzzers DEPENDS ${RIPWIRE_FUZZ_TARGETS})
 
   # ---- reader fuzzers: ripwire's OWN parsers of bytes it did not create (test/fuzz/readers/) ----

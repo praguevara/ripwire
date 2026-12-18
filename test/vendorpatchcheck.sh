@@ -111,6 +111,13 @@
 #   RIPWIRE_BIN=asan/ripwire test/vendorpatchcheck.sh
 #
 # Exits non-zero on any failure; prints PASS/FAIL per check and ALL PASS on success.
+#   N  scala/001 — the Scala scanner's int16_t layout counters (newline_count, indentation_size and two per-line
+#      widths) took `x++`, which promotes to int and stores back: an implicit truncation at 32,768 blank lines or
+#      blanks in one run. Measured on the pinned v0.26.15 with clang's -fsanitize=undefined,integer in trap mode: a
+#      line led by 40,000 spaces and a run of 70,000 blank lines each end the parse (SIGILL); the eight corpora of the
+#      grammar's parse-rate measurement (42,861 files) trap nowhere. STATIC half: every site saturates, and no bare
+#      increment of those counters is left. RUNTIME half: both runs in one generated file, through $BIN — the ASan
+#      flavour built with clang is the tripwire; a plain build proves only that the symbol after the runs survives.
 
 set -u
 ROOT="$( cd "$( dirname "$0" )/.." && pwd )"
@@ -308,6 +315,12 @@ serializeClassOf(){
         # loop1 asserts must stay paired.
         gdscript)         echo loop1 ;;
         yaml)             echo loopwide ;;
+        scala)            echo upfront ;;  # `if ((scanner->indents.size + 7) * sizeof(int16_t) > BUFFER_SIZE) return 0;`
+                                           # before any write, then seven int16_t fields and one per indent entry:
+                                           # the guard is the whole write's size (audited at v0.26.15). Past it the
+                                           # state is DROPPED, not truncated — about 505 open regions — which is no
+                                           # memory defect but a wrong tree; ingest's scalaIndentTooDeep refuses such
+                                           # a file first (test/scalacheck.sh "hostile indentation").
         *)                echo unknown ;;
     esac
 }
@@ -1017,6 +1030,40 @@ else
 fi
 
 # ── verdict ─────────────────────────────────────────────────────────────────────────────────────
+# ── N: scala/001 — the Scala scanner's int16_t layout counters saturate ──────────────────────────────────────
+SC_SCANNER="$DEPS_DIR/scala/src/scanner.c"
+scSat="$( grep -cE 'if \((newline_count|indentation_size|width) < INT16_MAX\) (newline_count|indentation_size|width) = \(int16_t\)\((newline_count|indentation_size|width) \+ 1\);' "$SC_SCANNER" 2>/dev/null )"
+scBare="$( grep -nE '(newline_count|indentation_size)(\+\+| \+= )' "$SC_SCANNER" 2>/dev/null | head -3 )"
+scNarrowWidth="$( awk '/int16_t width = 0;/ { armed = 6 } armed > 0 { if( $0 ~ /width\+\+;/ ) { print NR ": " $0 } armed-- }' "$SC_SCANNER" 2>/dev/null | head -3 )"
+if [ "${scSat:-0}" -ge 5 ]; then
+    ok "N: presence — $scSat saturating increments of the scala scanner's int16_t layout counters found"
+    if [ -z "$scBare" ] && [ -z "$scNarrowWidth" ] && grep -q 'scanner->last_newline_count > INT16_MAX - newline_count' "$SC_SCANNER"; then
+        ok "N: scala/001 — no bare ++ or += is left on newline_count, indentation_size or an int16_t width, and the newline sum saturates"
+    else
+        no "N: scala/001 — a truncating counter is back — re-apply third_party/patches/scala/001-layout-counter-saturate.patch: $scBare $scNarrowWidth"
+    fi
+else
+    no "N: presence — only ${scSat:-0} saturating increment(s) in $SC_SCANNER (renamed on a bump, or the patch is gone) — the scala/001 arm would pass while inert"
+fi
+SCRUNS="$TMP/scalaruns"; mkdir -p "$SCRUNS"
+python3 - "$SCRUNS/Runs.scala" <<'PYEOF'
+import sys
+with open( sys.argv[1], 'w' ) as f:
+    f.write( 'object Runs {\n  def before(x: Int): Int =\n' + ' ' * 40000 + 'x + 1\n' + '\n' * 40000 + '  def afterRuns(): Int = before(1)\n}\n' )
+PYEOF
+scBlankRun="$( awk '{ if( match( $0, /^ +/ ) && RLENGTH > mx ) { mx = RLENGTH } } END { print mx + 0 }' "$SCRUNS/Runs.scala" )"
+scBlankLines="$( grep -c '^$' "$SCRUNS/Runs.scala" )"
+if [ "$scBlankRun" = 40000 ] && [ "$scBlankLines" -ge 39999 ]; then
+    "$BIN" "$SCRUNS" --no-cache > "$TMP/scalaruns.xml" 2> "$TMP/scalaruns.err"; scRunsRc=$?
+    if [ "$scRunsRc" -eq 0 ] && grep -q '"afterRuns"' "$TMP/scalaruns.xml"; then
+        ok "N: scala/001 — 40,000 leading blanks and 40,000 blank lines exit 0 and afterRuns still extracts"
+    else
+        no "N: scala/001 — the blank runs exited $scRunsRc (134 = the int16_t truncation abort on a clang asan build) or lost afterRuns: $( grep -m1 'runtime error' "$TMP/scalaruns.err" | cut -c1-160 )"
+    fi
+else
+    no "N: presence — the generated file holds a $scBlankRun-blank run and $scBlankLines blank lines, not 40000 of each — the scala/001 runtime arm would assert on the wrong input"
+fi
+
 if [ "$fail" = 0 ]; then
     echo "ALL PASS"
 else

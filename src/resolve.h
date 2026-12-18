@@ -10733,6 +10733,27 @@ struct Narrower
         return methodOnTypeOrBases( r.recvVar, r, chaUp );   // (4)
     }
 
+    // Rule 2c for a language whose member calls carry FE-B's shape and no RecvKind (LangFacts::memberRootNamesClass: Scala). The ROOT
+    // of a one-hop receiver that names an in-repo class-like definition is the type: `Helper.square( x )` reaches Helper's own square
+    // (a Scala object, a companion or a class of that name), or the one base defining it at the shallowest level — two bases at one
+    // level are a linearization this does not model, and answer nullptr like every other miss. Asked for a Scala reference only, so
+    // no other language's call reads it. Keeps the ladder (nullptr): a deeper receiver (`a.b.m()`, a package path), a constructed
+    // one, `this` and `super`. A stated floor: no Scala local is recorded, so a local or parameter spelled exactly like an in-repo
+    // class is read as that class (rule2cClassNameRecv's condition (2) has nothing to test here).
+    const rw::SmallVec<NodeId, 2>* rule2cMemberRoot( const Reference& r, const HashMap<std::string, char>& classNames,
+                                                     const HashMap<std::string, std::vector<std::string>>& chaUp ) const
+    {
+        if( !r.memberCall || r.memberRoot.empty() || !r.qualifier.empty() || r.fromSymbol == kNoNode || !r.memberPath().empty() || !r.memberCtor().empty() )
+        {
+            return nullptr;
+        }
+        if( classNames.find( r.memberRoot.str() ) == classNames.end() )
+        {
+            return nullptr;
+        }
+        return methodOnTypeOrBases( r.memberRoot.str(), r, chaUp );
+    }
+
     // L3 — the fn-pointer/callback binding visible at a bare call site `fn()`. The two tables are passed
     // per call (they live in buildGraph's FnPtrBindTables; keeping them out of the ctor keeps the Narrower
     // contract unchanged): varFn = "<fromSymbolId>#var" LOCAL bindings, varFnFile = "<fileId>#var"

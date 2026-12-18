@@ -184,6 +184,7 @@ extern "C"
     const TSLanguage* tree_sitter_clojure( void );
     const TSLanguage* tree_sitter_proto( void );
     const TSLanguage* tree_sitter_smali( void );
+    const TSLanguage* tree_sitter_scala( void );
 }
 
 // ── the ingest-family sections (2026-08-29 split; ingest() phases followed 2026-08-30) ──────────────
@@ -208,6 +209,7 @@ extern "C"
 #include "infra/mdslug.h"      // mdSlugOf — shared with graph.h (the cross-file link bind)
 #include "ingest_docs.h"
 #include "ingest_rest.h"
+#include "ingest_scala.h"       // Scala: the member-call receiver and the indentation prescan (read by ingest_binds.h and ingest_prewarm.h below)
 #include "ingest_names.h"
 #include "ingest_binds.h"
 #include "ingest_inert.h"

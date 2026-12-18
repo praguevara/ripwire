@@ -1,0 +1,26 @@
+package com.example
+
+import com.example.util.{Helper, Labels => L}
+
+trait Shape extends Named with Serializable {
+  def area: Double
+}
+
+class Circle(val r: Double) extends Base[Double](r) with Shape {
+  def area: Double = Helper.square(r) * 3.14
+  def bigger(other: Circle): Circle = this pick other
+  def pick(o: Circle): Circle = if (o.r > r) o else this
+}
+
+object Circle {
+  def apply(r: Double): Circle = new Circle(r)
+}
+
+enum Color(val shade: Int) extends Named:
+  case Red extends Color(1)
+  def describe: String = s"shade ${paint(shade)}"
+
+extension (c: Circle) def diameter: Double = double(c.r)
+
+given ordering: Ordering[Circle] with
+  def compare(a: Circle, b: Circle): Int = rank(a) - rank(b)

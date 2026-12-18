@@ -42,7 +42,7 @@ Work in a git worktree, not the main checkout. Run gates in the foreground.
   [scip-dotnet v0.2.0](https://github.com/sourcegraph/scip-dotnet/releases) (2023-06-05). The
   project's plan is to support every language on that table first-class, as well as we can
   ([#70](https://github.com/redhat-et/ripwire/issues/70)).
-  - ripwire indexes every language on that table except Scala (its own kit, #159) and Visual Basic.
+  - ripwire indexes every language on that table except Visual Basic (Scala is indexed since 2026-12-17; its JVM bridge is the open half of #159).
   - **Visual Basic is the other gap.**
 - **First-class means the whole tool**, not a navigation-only row. That covers bodies, complexity,
   clones, lint, `--match`, parse health and the call graph, all from the one offline binary without

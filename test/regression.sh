@@ -1205,6 +1205,7 @@ for _g in \
     safedeletecheck \
     sarifcheck \
     savecachecheck \
+    scalacheck \
     scanoncecheck \
     scipcheck \
     scipjoincheck \

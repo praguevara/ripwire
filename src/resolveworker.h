@@ -2425,6 +2425,11 @@ struct ResolveWorker : ResolveRefs
                 narrowed = narrowTo( narrower.rule2cClassNameRecv( r, ing.symbols[ r.fromSymbol ].scope, { classNames, fieldNarrow.localNameSet, memberFields }, chaUp ), r, cand );
                 recvEv.pathOwners( r, cand, canonical, importClass );   // IMPORT-PROVED-SPLITS: `C.m()` over same-named classes keeps the one C's import proves
             }
+            // Rule 2c on FE-B's member root (LangFacts::memberRootNamesClass, Scala): `Obj.m()` reaches Obj's own m. See Narrower::rule2cMemberRoot.
+            if( !scipPinned && !canonical && !narrowed && langFacts( r.lang ).memberRootNamesClass )
+            {
+                narrowed = narrowTo( narrower.rule2cMemberRoot( r, classNames, chaUp ), r, cand );
+            }
             // P2-D Rule 2b (receiver-FIELD type, W1-P1-12): a named-receiver call `f.m()` / `f->m()` whose receiver names a FIELD of the caller's
             // enclosing class — or of the one base declaring it, when the class declares none — resolves to the method on the field's DECLARED
             // type (walking direct bases when the type itself doesn't define it), BEFORE the bare-name spray: the bare-field member call is the

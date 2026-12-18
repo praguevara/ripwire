@@ -295,6 +295,10 @@ inline TSNode memberOnlyReceiver( TSNode parent, Lang lang ) noexcept
         return ( !ts_node_is_null( nav ) && kindIs( ts_node_type( nav ), "navigation_expression" ) && ts_node_named_child_count( nav ) > 0 )
              ? ts_node_named_child( nav, 0 ) : TSNode{};
     }
+    if( langFacts( lang ).infixMemberCalls )
+    {
+        return scalaMemberReceiver( parent );   // Scala `recv.f( x )` and `recv f x` (ingest_scala.h); null for a bare `f( x )`
+    }
     return TSNode{};
 }
 

@@ -23,7 +23,16 @@
 # `and`/`or` are joins, `catch` is a handler, `for` is a comprehension (one decision per binding and per :when/:while,
 # no ccx, no nesting, like Python's), `some->` is nil-propagation like `?.` (no decision), and `clojure.core/`-qualified
 # heads count as the bare ones. SEMANTICS CHOICE, named: a Clojure `cond` scores as a switch (ccx +1 as a whole, one
-# nesting level), not as an else-if chain (which would be +1 per clause) — kept for 0.7.1. Scala has no vendored grammar.
+# nesting level), not as an else-if chain (which would be +1 per clause) — kept for 0.7.1.
+#
+# Scala (sc.scala braces, sc3.scala indentation syntax): `&&`/`||` are an infix_expression whose operator is read like every
+# other join; `do … while` is the grammar's own do_while_expression; `x match` is the switch container and each `case` an arm
+# (`case _` the default). SEMANTICS CHOICE, named: a Scala `catch` is ONE pattern match over the exception, its handlers the
+# `case` clauses. cx counts a decision per handler, exactly as two Java catch clauses do (the catch_clause is the first handler,
+# every FURTHER case one more, `case _` included: it is a handler, not a default). ccx and nest score the catch ONCE as a whole,
+# as a switch scores — so a two-handler catch is shape 'tm' (3/1/1), not 't2' (3/2/1). NOT in the matrix, disclosed floors: a
+# `for` comprehension scores +1 as a whole whatever its generators and guards (Python's clauses score each), and a
+# pattern-matching lambda `{ case … }` scores its arms with no container (cx only, no ccx beyond the lambda's nesting level).
 #
 # Every arm counts what it saw and FAILs on zero (a shape no language reported, a language no row came
 # from, or a fixture function the binary did not extract).
@@ -53,6 +62,9 @@ SHAPES = {
     'nc': (2, 1, 0),   # a ?? b   (Kotlin: a ?: b)
     'oc': (1, 0, 0),   # a?.b?.c — not a decision
     'la': (1, 0, 0),   # map(xs, x -> x + 1) — a lambda is not a decision (Elixir: a one-clause `fn x -> … end`)
+    'dw': (2, 1, 1),   # do { } while (c) — a post-test loop is a loop (Scala's own node kind, do_while_expression)
+    'tm': (3, 1, 1),   # Scala: try + ONE catch matching two handlers — cx as 't2' (a decision per handler), ccx/nest as 'sw'
+                       # (the catch is one pattern match, scored once as a whole). SEMANTICS CHOICE, named in the header.
 }
 # file -> the function names it must contribute (a missing extraction is a FAIL, not a skip)
 REQUIRED = {
@@ -71,6 +83,10 @@ REQUIRED = {
     'l.lua':   ['bo', 'nl'],
     'e.ex':    ['sw', 'swc', 'bo', 'tc', 't2', 'la'],
     'cl.clj':  ['sw', 'swc', 'swt', 'swd', 'bo', 'te', 'teq', 'tef', 'nl', 'tc', 't2', 'co', 'oc'],
+    # Scala: no 'te' (an `if` expression IS its ternary) and no 'la' (a lambda_expression raises nest by one in every grammar
+    # that spells it so — cc_isNestingOnly, pre-existing and outside this lane, as for Python above).
+    'sc.scala':  ['sw', 'bo', 'nl', 'tc', 'tm', 'dw'],   # Scala 2 braces
+    'sc3.scala': ['sw', 'bo', 'nl', 'tc', 'tm'],         # Scala 3 indentation syntax (which has no do/while)
 }
 # KNOWN exceptions: none. (Elixir's `_ ->` arm and per-`rescue` ccx were KNOWN until the CX-PARITY Elixir follow-up.)
 KNOWN = {}

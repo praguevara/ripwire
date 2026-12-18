@@ -190,6 +190,7 @@ struct NestRefusal
         YamlNesting,
         MarkdownBlockNesting,
         KotlinStringTemplates,
+        ScalaIndentation,
     };
     IngestFileScan& scan;
     std::size_t     fileId;
@@ -266,6 +267,18 @@ inline bool refuseNesting( const LangEntry& le, std::string_view bytes, const ch
             DISCLOSE( refusal, NestRefusal::DisclosureWhy::KotlinStringTemplates,
                       "ingest: a .kt file nests string templates past kMaxKotlinStringNestDepth — refused before the parse (--skipped why=nest-refused)" );
             rw::emitTo( stderr, "[ripwire] {}: kotlin string-template nesting > {} levels — refused before the parse (skipped)\n", path, kMaxKotlinStringNestDepth );
+            return true;
+        }
+        case Lang::Scala:
+        {
+            if( !scalaIndentTooDeep( bytes ) )
+            {
+                return false;
+            }
+            NestRefusal refusal{ scan, fileId, static_cast<std::uint32_t>( std::min<std::size_t>( bytes.size(), UINT32_MAX ) ) };
+            DISCLOSE( refusal, NestRefusal::DisclosureWhy::ScalaIndentation,
+                      "ingest: a .scala file opens more than kMaxScalaIndentDepth indentation levels — refused before the parse (--skipped why=nest-refused)" );
+            rw::emitTo( stderr, "[ripwire] {}: scala indentation > {} open levels — refused before the parse (skipped)\n", path, kMaxScalaIndentDepth );
             return true;
         }
         default:
